@@ -377,6 +377,9 @@ def _build_spec_from_template(
         # TP-extend-EP consumes disjoint tokens even when dense SP is disabled.
         spec.in_dst["hidden_states"][TP] = Shard(1)
         spec.out_src[TP] = Shard(1)
+        # The MoE block can flatten [B, local_S, H] with view(-1, H).
+        # A sequence slice still has the original batch stride when B > 1.
+        spec._contiguous_inputs = ("hidden_states",)
 
     # Step 2.5: lm_head's out_dst depends on loss_parallel (a runtime
     # decision).

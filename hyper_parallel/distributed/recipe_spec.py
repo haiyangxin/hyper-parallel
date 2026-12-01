@@ -402,6 +402,8 @@ class ModuleShardingSpec:
     # layout path. It drives ONLY parameter sharding/expert-mesh derivation —
     # matching all-to-all compute must be injected explicitly.
     _ep_size: int = 0
+    # Local inputs whose consumer needs packed storage after boundary redistribution.
+    _contiguous_inputs: Tuple[str, ...] = ()
 
 
 def resolve_placements(

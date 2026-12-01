@@ -174,6 +174,7 @@ class PrecompiledBoundary:
         self.mesh = mesh
         self.mesh_dim_names = tuple(mesh_dim_names)
         self._op_lowerer = op_lowerer
+        self._contiguous_inputs = getattr(spec, "_contiguous_inputs", ())
         self.in_plan = self._compile_input_plan(spec, mesh, self.mesh_dim_names)
         self.out_plan = self._compile_output_plan(spec, mesh, self.mesh_dim_names)
 
@@ -261,6 +262,8 @@ class PrecompiledBoundary:
             if arg is None:
                 continue
             result = op.execute(arg, as_dtensor=as_dtensor)
+            if op.arg_name in self._contiguous_inputs:
+                result = result.contiguous()
             args, kwargs = _set_arg(args, kwargs, op.arg_name, op.arg_index, result)
         return args, kwargs
 

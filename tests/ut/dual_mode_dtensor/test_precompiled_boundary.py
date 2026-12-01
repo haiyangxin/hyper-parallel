@@ -23,6 +23,7 @@ Gate-1 unit tests must not initialize process groups.
 import pytest
 import torch
 from torch import nn
+from hyper_parallel.distributed._builder.default_templates import TEMPLATES, _build_spec_from_template
 from hyper_parallel.distributed._builder.precompiled_boundary import (
     PrecompiledBoundary,
     _get_arg,
@@ -260,6 +261,30 @@ def test_local_shard_backward(monkeypatch):
     torch.testing.assert_close(output, tensor[:, 4:])
     output.sum().backward()
     torch.testing.assert_close(tensor.grad, torch.tensor([[0., 0., 0., 0., 1., 1., 1., 1.]]))
+
+
+@pytest.mark.parametrize("rank", (0, 1))
+def test_routed_moe_batched_token_shard(monkeypatch, rank):
+    """A routed MoE can view B * local_S token rows and backpropagate through the TP slice."""
+    mesh = _FakeTPMesh()
+    _set_fake_group_ranks(monkeypatch)
+    monkeypatch.setattr(mesh, "get_local_rank", lambda: rank)
+    spec = _build_spec_from_template(
+        TEMPLATES, "mlp", [], TEMPLATES["moe_mlp_routed"], sequence_parallel=False,
+        loss_parallel=False, mesh_dim_names=("tp",), ep_size=2,
+    )
+    boundary = PrecompiledBoundary(
+        spec, mesh, ("tp",), op_lowerer=create_tp_collective_lowerer(mesh, ("tp",), collective_backend="hccl"),
+    )
+    hidden = torch.arange(2 * 110 * 8, dtype=torch.float32).reshape(2, 110, 8).requires_grad_()
+    _, kwargs = boundary.redistribute_inputs((), {"hidden_states": hidden})
+    tokens = kwargs["hidden_states"].view(-1, 8)
+    local = hidden.detach().chunk(2, dim=1)[rank]
+    torch.testing.assert_close(tokens, local.reshape(-1, 8), rtol=0, atol=0)
+    tokens.square().sum().backward()
+    expected = torch.zeros_like(hidden)
+    expected.chunk(2, dim=1)[rank].copy_(2 * local)
+    torch.testing.assert_close(hidden.grad, expected, rtol=0, atol=0)
 
 
 def test_compile_output_plan():
