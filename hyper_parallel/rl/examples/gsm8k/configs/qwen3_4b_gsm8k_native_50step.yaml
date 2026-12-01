@@ -57,7 +57,7 @@ rollout:
     seed: 17
     disable_log_stats: true
     task_queue_enable: 1
-  collect_log_probs: false
+  collect_log_probs: true
 
 agentic:
   module_path: examples.gsm8k.agent

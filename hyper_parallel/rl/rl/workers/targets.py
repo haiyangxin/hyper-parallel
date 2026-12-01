@@ -60,9 +60,15 @@ class TargetPreparer:
             timings["balance"] = time.perf_counter() - stage_started
         recompute_anchor = self.old_log_prob_source == "actor"
         has_teacher = self.has_teacher
-        actor_log_probs = self._compute_actor_log_probs(
-            rollout, collect_diagnostics or has_teacher or recompute_anchor, timings,
-        )
+        actor_log_probs = None
+        if self.old_log_prob_source == "rollout_only":
+            if rollout.rollout_log_probs is None:
+                raise ValueError("rollout_only requires independently collected rollout log-probabilities")
+            rollout = replace(rollout, old_log_probs=rollout.rollout_log_probs.detach())
+        else:
+            actor_log_probs = self._compute_actor_log_probs(
+                rollout, collect_diagnostics or has_teacher or recompute_anchor, timings,
+            )
         reference_log_probs, values, bootstrap = self._compute_role_targets(rollout, timings)
         if has_teacher or recompute_anchor:
             if has_teacher and rollout.rollout_log_probs is None:

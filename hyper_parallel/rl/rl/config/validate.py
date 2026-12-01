@@ -765,13 +765,16 @@ def _validate_distillation(config: Mapping[str, Any]) -> None:
 def _validate_log_prob_source(config: Mapping[str, Any], train: Mapping[str, Any],
                               rollout: Mapping[str, Any], agentic: Mapping[str, Any]) -> None:
     """Require sampled probabilities whenever the configured consumer needs them."""
-    if train.get("old_log_prob_source", "rollout") not in ("rollout", "actor"):
-        raise ValueError("train.old_log_prob_source must be rollout or actor")
+    source = train.get("old_log_prob_source", "rollout")
+    if source not in ("rollout", "actor", "rollout_only"):
+        raise ValueError("train.old_log_prob_source must be rollout, actor or rollout_only")
+    if source == "rollout_only" and parse_distillation_config(config.get("distillation")).enabled:
+        raise ValueError("Distillation requires independent Actor scores and cannot use rollout_only")
     collect_log_probs = rollout.get("collect_log_probs", True)
     if not isinstance(collect_log_probs, bool):
         raise ValueError("rollout.collect_log_probs must be a boolean")
     if not collect_log_probs:
-        if train.get("old_log_prob_source", "rollout") != "actor":
+        if source != "actor":
             raise ValueError("rollout.collect_log_probs=false requires train.old_log_prob_source=actor")
         if agentic.get("runner", "internal") != "internal":
             raise ValueError("Disabling rollout log-probabilities requires the internal runner")
@@ -1186,6 +1189,8 @@ def validate_colocate_async_config(config: Mapping[str, Any]) -> ColocateAsyncCo
     dp_size = _validate_colocate_topology(config)
     _validate_colocate_generation(config)
     rollout, train = required_mapping(config, "rollout"), required_mapping(config, "train")
+    if settings.off_policy.mode != "off" and train.get("old_log_prob_source") == "rollout_only":
+        raise ValueError("Off-policy correction requires independent Actor scores and cannot use rollout_only")
     data = required_mapping(config, "data")
     _require_async(data.get("num_workers", 0) == 0 and not data.get("pin_memory", False),
                    "Colocate async CPU source requires num_workers=0 and pin_memory=false")

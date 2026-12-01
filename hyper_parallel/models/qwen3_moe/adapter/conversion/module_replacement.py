@@ -73,7 +73,7 @@ def replace_qwen3_moe_flash_attention(
     submodules and RoPE/cache handling, and delegates packed lengths and masks to the common FA contract.
     """
     # Lazy: the modules package wraps NPU-only functional backends.
-    from hyper_parallel.components.modules import GroupedQueryAttention  # pylint: disable=C0415
+    from hyper_parallel.components.modules import GroupedQueryAttention, RMSNormModule  # pylint: disable=C0415
 
     attention = GroupedQueryAttention(
         module=module,
@@ -82,9 +82,7 @@ def replace_qwen3_moe_flash_attention(
     )
     # The parent factory owns norm children, avoiding overlapping replacements.
     for name in ("q_norm", "k_norm"):
-        setattr(attention, name, replace_qwen3_moe_rms_norm(
-            module=getattr(attention, name), module_fqn=f"{module_fqn}.{name}", context=context,
-        ))
+        setattr(attention, name, RMSNormModule(module=getattr(attention, name)))
     return attention
 
 

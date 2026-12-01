@@ -196,8 +196,16 @@ def build_role_model(
         if previous_threads is not None:
             torch.set_num_threads(previous_threads)
     model_type = getattr(getattr(model, "config", None), "model_type", None)
-    if model_type == "qwen3_moe" and not getattr(model, "_rl_rope_materialization_registered", False):
-        rebuild_qwen3_moe_rotary_state(model)
+    if model_type == "qwen3_moe":
+        from rl.unified_execution.models.structure import training_sequence_multiple  # pylint: disable=C0415
+
+        # Routed experts can split token rows across TP even with dense SP off.
+        mesh = distributed_setup.mesh_context
+        model.unified_sequence_multiple = training_sequence_multiple(
+            model, tp_size=mesh.tp_size, cp_size=mesh.cp_size, sequence_parallel=mesh.sequence_parallel,
+        )
+        if not getattr(model, "_rl_rope_materialization_registered", False):
+            rebuild_qwen3_moe_rotary_state(model)
     if token_log_probs_mode == "selected_chunked" or (token_log_probs_mode == "auto" and model_type == "qwen3_5_text"):
         # policy exports Actor, whose rollout imports this module during package initialization.
         from rl.workers.adapters.log_probs import bind_token_log_probs  # pylint: disable=C0415

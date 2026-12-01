@@ -139,6 +139,16 @@ def test_actor_anchor_can_disable_sampling_probabilities(validated_recipe) -> No
         validate_config(validated_recipe, build_algorithm(validated_recipe["algorithm"]))
 
 
+def test_rollout_only_requires_sampling_probabilities(validated_recipe) -> None:
+    """Skipping Actor scoring requires a real behavior-policy denominator."""
+    validated_recipe["train"]["old_log_prob_source"] = "rollout_only"
+    algorithm = build_algorithm(validated_recipe["algorithm"])
+    validate_config(validated_recipe, algorithm)
+    validated_recipe["rollout"]["collect_log_probs"] = False
+    with pytest.raises(ValueError, match="rollout.collect_log_probs=false"):
+        validate_config(validated_recipe, algorithm)
+
+
 def test_actor_critic_precision_policy_cannot_differ(validated_recipe) -> None:
     """Both models share the FSDP main-gradient policy and must own compatible optimizers."""
     validated_recipe["algorithm"]["name"] = "ppo"

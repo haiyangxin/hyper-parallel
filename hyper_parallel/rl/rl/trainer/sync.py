@@ -215,7 +215,7 @@ class SyncTrainer:
         self.residency.move(offload=False)
         if self.residency.offload_manager is not None:
             timings["restore_training_state"] = time.perf_counter() - stage_started
-        if rollout.old_log_probs is None and self.targets.old_log_prob_source != "actor":
+        if rollout.old_log_probs is None and self.targets.old_log_prob_source == "rollout":
             raise RuntimeError("Training rollout did not produce old_log_probs")
         rollout = pad_agent_call_batch_for_dp(rollout, self._dp_group_info)
         if self.teacher_scorer is not None:

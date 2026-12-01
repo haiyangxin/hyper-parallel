@@ -86,6 +86,7 @@ Synchronous CPU preparation overlap does not change policy versions or prefetch 
 3. Update Actor and optional Critic; publish Actor weights and verify every worker's version before advancing global_step, recording metrics, evaluating, and saving.
 
 `old_log_prob_source=actor` forces recomputation and freezing of pre-update probabilities; separate rollout probabilities remain available for diagnostics and distillation.
+For synchronous training, set `--train.old_log_prob_source=rollout_only --rollout.collect_log_probs=true` to freeze sampled-token rollout scores as the denominator and skip the pre-update Actor pass even on logging steps. This reports `training/rollout_probs_diff_valid=0`. The Actor update still runs its differentiable forward. The default `rollout` mode retains independent Actor diagnostics on logging steps.
 Optional diagnostics do not themselves change the training denominator. The old consistency profile and bit-exact gate have been removed; distillation probability-validity checks remain.
 
 ## State Ownership

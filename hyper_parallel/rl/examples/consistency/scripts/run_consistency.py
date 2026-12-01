@@ -54,6 +54,8 @@ def check_metrics_on_all_ranks(metrics: dict[str, float]) -> dict[str, float]:
 
 def run(config: dict[str, Any], report_path: Path) -> None:
     """Observe production diagnostics without changing tokens, rewards or numerical paths."""
+    if config["train"].get("old_log_prob_source") == "rollout_only":
+        raise ValueError("The consistency comparison needs independent Actor scores; use train_rl.py for rollout_only")
     if config["train"]["max_steps"] != 2 or config["logging"]["log_steps"] != 1:
         raise ValueError("This example requires max_steps=2 and log_steps=1")
     report_path.parent.mkdir(parents=True, exist_ok=True)

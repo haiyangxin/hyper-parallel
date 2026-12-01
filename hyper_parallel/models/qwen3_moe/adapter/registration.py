@@ -38,6 +38,9 @@ def _register_rotary_materialization(model: nn.Module) -> None:
         with torch.device("cpu"):
             reference = type(module)(module.config, device="cpu")
         for name, value in reference.named_buffers(recurse=False):
+            # A model transform may already own the rebuild recipe for this buffer.
+            if name in module.__dict__.get("_hp_rebuildable_buffer_specs", {}):
+                continue
             register_rebuildable_buffer(
                 module, name, value=value.to(dtype=module.get_buffer(name).dtype), persistent=False,
             )

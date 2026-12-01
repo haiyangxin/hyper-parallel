@@ -1657,10 +1657,12 @@ class TestTrainingContracts(unittest.TestCase):
     def test_probability_source_and_diagnostics_are_independent(self) -> None:
         """Diagnostics alone must not change anchors; actor selection forces inference."""
         for source, diagnostics, sampled_present in (("rollout", False, True), ("rollout", True, True),
+                                                     ("rollout_only", True, True), ("rollout_only", False, True),
                                                      ("actor", False, True), ("actor", True, False)):
             with self.subTest(source=source, diagnostics=diagnostics, sampled_present=sampled_present):
                 sampled = torch.full((1, 1), -2.0) if sampled_present else None
-                rollout = replace(_rollout(), old_log_probs=sampled,
+                original = torch.zeros_like(sampled) if source == "rollout_only" else sampled
+                rollout = replace(_rollout(), old_log_probs=original,
                                   rollout_log_probs=sampled.clone() if sampled_present else None)
                 recomputed = torch.full((1, 1), -1.5, requires_grad=True)
                 trainer = TargetPreparer.__new__(TargetPreparer)
@@ -1686,13 +1688,16 @@ class TestTrainingContracts(unittest.TestCase):
                 torch.testing.assert_close(prepared.old_log_probs, expected)
                 if sampled_present:
                     torch.testing.assert_close(prepared.rollout_log_probs, sampled)
-                    torch.testing.assert_close(rollout.old_log_probs, sampled)
+                    torch.testing.assert_close(rollout.old_log_probs, original)
                 else:
                     self.assertIsNone(prepared.rollout_log_probs)
                     self.assertIsNone(rollout.old_log_probs)
                 self.assertFalse(prepared.old_log_probs.requires_grad)
-                self.assertEqual(trainer.actor.compute_log_probs.call_count, int(diagnostics or source == "actor"))
-                self.assertEqual("old_log_prob" in timings, diagnostics or source == "actor")
+                needs_scores = source == "actor" or (diagnostics and source == "rollout")
+                self.assertEqual(trainer.actor.compute_log_probs.call_count, int(needs_scores))
+                self.assertEqual("old_log_prob" in timings, needs_scores)
+                if source == "rollout_only" and diagnostics:
+                    self.assertIsNone(summary.call_args.args[1])
 
     def test_evaluation_schedule_without_checkpoint_and_without_final_duplicate(self) -> None:
         """Evaluate the initial and published final policy once with saving disabled."""

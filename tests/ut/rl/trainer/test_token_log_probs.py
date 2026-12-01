@@ -20,6 +20,9 @@ from unittest.mock import Mock, patch
 
 import torch
 
+from hyper_parallel.components.modules.moe.grouped_experts.ep.ep_grouped_experts import EPGroupedExperts
+from hyper_parallel.components.modules.moe.grouped_experts.grouped_experts import GroupedExpertsConfig
+from hyper_parallel.distributed.mesh import DistributedSetup, MeshContext
 from rl.algorithm import build_algorithm
 from rl.data.contracts import ExperienceBatch
 from rl.workers.engine.model import build_role_model
@@ -51,6 +54,37 @@ class TestTokenLogProbs(unittest.TestCase):
         """Construct the original GRPO role with its required token-mean contract."""
         algorithm = build_algorithm({"name": "grpo", "loss_aggregation": "token-mean"})
         return Actor(model, algorithm, micro_batch_size=1)
+
+    def test_native_moe_role_build_aligns_expert_tp_rows(self) -> None:
+        """Both roles must align uneven TP expert shards before the residual addition."""
+        for frozen in (False, True):
+            for ep_size in (1, 2):
+                with self.subTest(frozen=frozen, ep_size=ep_size):
+                    setup = DistributedSetup(mesh_context=MeshContext(tp_size=2, ep_size=ep_size))
+                    model = _ProbabilityModel(torch.zeros(1, 109))
+                    model.config = SimpleNamespace(model_type="qwen3_moe")
+                    model._rl_rope_materialization_registered = True
+                    model.experts = EPGroupedExperts(config=GroupedExpertsConfig(
+                        num_experts=4, hidden_size=8, intermediate_size=8, num_layers=1,
+                    ))
+                    if ep_size > 1:
+                        model.experts.ep_context = SimpleNamespace(mesh=Mock(size=Mock(return_value=ep_size)))
+                    runtime = SimpleNamespace(model=Mock(build=Mock(return_value=model)),
+                                              activation_checkpoint=None, peft=None)
+                    role = build_role_model(runtime, setup, frozen=frozen)
+                    self.assertEqual(role.unified_sequence_multiple, ep_size)
+                    actor = self._actor(role)
+                    for length in (109, 110):
+                        physical = length + (-length) % ep_size
+                        model.value = torch.arange(physical - 1, dtype=torch.float32).unsqueeze(0)
+                        ids = torch.arange(length).unsqueeze(0)
+                        scores = actor.sequence_log_probs(ids, torch.ones_like(ids))
+                        seen = model.calls[-1]
+                        self.assertEqual(seen["input_ids"].shape[1], physical)
+                        torch.testing.assert_close(seen["input_ids"][:, :length], ids)
+                        self.assertTrue(seen["attention_mask"][:, :length].all())
+                        self.assertFalse(seen["attention_mask"][:, length:].any())
+                        torch.testing.assert_close(scores, model.value[:, :length - 1])
 
     def test_role_build_binds_text_model_before_reference_freeze(self) -> None:
         """Use the original public target and preserve parameter objects for both roles."""

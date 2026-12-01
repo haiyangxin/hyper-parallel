@@ -77,6 +77,7 @@ internal runner 驱动环境与工具，Codex/DeepSeek harness 保留多轮程�
 3. 更新 Actor 与可选 Critic；发布 Actor 权重并确认所有 worker 的版本，然后推进 global_step、记录指标、评估和保存。
 
 `old_log_prob_source=actor` 强制重算并冻结更新前概率；独立 rollout 概率仍保留用于诊断和蒸馏。
+同步训练可设置 `--train.old_log_prob_source=rollout_only --rollout.collect_log_probs=true`，直接用采样 token 的 rollout log-prob 作为固定分母，日志步也跳过 Actor 更新前的重算。此时 `training/rollout_probs_diff_valid=0`，Actor 更新仍执行带梯度的前向。默认的 `rollout` 模式保留日志步的独立 Actor 诊断。
 可选诊断本身不改变训练分母。旧 consistency profile 和 bit-exact 门禁已经删除；蒸馏的概率有效性门禁继续保留。
 
 ## 状态所有权
